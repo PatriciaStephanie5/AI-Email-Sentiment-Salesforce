@@ -1,0 +1,197 @@
+{
+  "name": "AI Email Sentiment to Salesforce",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "filters": {
+          "labelIds": [
+            "INBOX",
+            "IMPORTANT"
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        -416,
+        -16
+      ],
+      "id": "86d9833f-ccef-4a77-a93c-2e1f73ea3306",
+      "name": "Gmail Trigger",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "EZH4KlXJQs27qTYL",
+          "name": "Gmail OAuth2 API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "1953752e-5aef-4d71-a8ed-0ae61fd9537d",
+              "name": "email_body",
+              "value": "={{ $json.snippet }}",
+              "type": "string"
+            },
+            {
+              "id": "97339a33-a31d-44ba-ac74-fe562b18b35d",
+              "name": "sender",
+              "value": "={{ $json.From }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -272,
+        -16
+      ],
+      "id": "9598abef-a929-4ce9-85d9-ac7212bc8eac",
+      "name": "Edit Fields"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "gpt-4o-mini",
+          "mode": "list",
+          "cachedResultName": "GPT-4O-MINI"
+        },
+        "responses": {
+          "values": [
+            {
+              "content": "=Analyze the sentiment of this email. Return JSON only, no extra text:\n{\"sentiment\": \"positive | negative | neutral\", \"score\": 0.0-1.0, \"summary\": \"one sentence\"}\n\nEmail: {{ $json.email_body }}"
+            },
+            {}
+          ]
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 2.3,
+      "position": [
+        -112,
+        -96
+      ],
+      "id": "c3824f4a-ff46-4fdc-b92d-1613ba93943c",
+      "name": "Message a model",
+      "credentials": {
+        "openAiApi": {
+          "id": "hGZGsBMtm5CyfRdl",
+          "name": "n8n free OpenAI API credits"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const results = $input.all().map(item => {\n  const response = item.json;\n\n  // Get sentiment from OpenAI output\n  const textContent = response.output?.[0]?.content?.[0]?.text ||\n                      response.text ||\n                      '{\"sentiment\":\"neutral\",\"score\":0.5,\"summary\":\"\"}';\n\n  // Parse sentiment JSON\n  let sentiment;\n  try {\n    const cleaned = textContent.replace(/```json\\n?|```/g, '').trim();\n    sentiment = JSON.parse(cleaned);\n  } catch (e) {\n    sentiment = { sentiment: 'neutral', score: 0.5, summary: 'Error parsing' };\n  }\n\n  // Get sender from Edit Fields node\n  const fromField = $('Edit Fields').item.json.sender || '';\n  let email = '';\n  let name = 'Unknown';\n\n  if (fromField) {\n    const emailMatch = fromField.match(/<(.*?)>/);\n    if (emailMatch) {\n      email = emailMatch[1];\n      name = fromField.replace(/<.*?>/, '').trim();\n    } else if (fromField.includes('@')) {\n      email = fromField;\n      name = fromField.split('@')[0];\n    }\n  }\n\n  return {\n    json: {\n      Email: email,\n      LastName: name || 'Unknown',\n      Sentiment__c: sentiment.sentiment || 'neutral',\n      Sentiment_Score__c: sentiment.score || 0.5,\n      Sentiment_Summary__c: sentiment.summary || 'Email sentiment analyzed',\n      email_id: response.id || 'unknown',\n      raw_from: fromField\n    }\n  };\n});\n\nreturn results;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        176,
+        -96
+      ],
+      "id": "e918c81b-4cde-4b81-b139-289332a3a7ce",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "resource": "contact",
+        "operation": "upsert",
+        "externalId": "Email",
+        "externalIdValue": "={{ $json.Email }}",
+        "lastname": "={{ $json.LastName }}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.salesforce",
+      "typeVersion": 1.1,
+      "position": [
+        336,
+        -96
+      ],
+      "id": "4374554a-a42a-4343-897f-6c7b9eb9eaca",
+      "name": "Create or update a contact",
+      "credentials": {
+        "salesforceOAuth2Api": {
+          "id": "sS3pf9HIrZzNTItW",
+          "name": "Salesforce account 3"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Gmail Trigger": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields": {
+      "main": [
+        [
+          {
+            "node": "Message a model",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message a model": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Create or update a contact",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "a6062075-3b06-4198-96ba-2d97ca307a3d",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "ba5d5f252f9a02adcff128a079a3459448fd4ac7863e8bd3b643ec54f9a1d92b"
+  },
+  "nodeGroups": [],
+  "id": "w7tcukNc8BmHZ2Qu",
+  "tags": []
+}
